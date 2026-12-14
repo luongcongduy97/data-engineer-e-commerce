@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ecom"
+version = "1.0.0"
+description = "Batch analytics pipeline for a simulated e-commerce marketplace: DuckDB + dbt + Dagster."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "dagster>=1.11",
+    "dagster-dbt>=0.27",
+    "dbt-core>=1.10,<2",
+    "dbt-duckdb>=1.10",
+    "duckdb>=2.0",
+    "numpy>=1.26",
+    "pyarrow>=16",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "dagster-webserver>=1.11"]
+
+[project.scripts]
+ecom = "ecom.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.dagster]
+module_name = "ecom.definitions"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["e2e: runs the whole pipeline (Dagster + dbt) on a small generated sample"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::UserWarning:dagster.*",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
