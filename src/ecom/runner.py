@@ -70,7 +70,8 @@ def run_pipeline(
         "ops": {
             "bronze_ingest": {"config": {"as_of": as_of.isoformat() if as_of else None}},
             "dbt_models": {"config": {"full_refresh": full_refresh}},
-        }
+        },
+        "loggers": {"console": {"config": {"log_level": "INFO"}}},
     }
     started = time.perf_counter()
     result = job.execute_in_process(run_config=run_config, instance=instance, raise_on_error=False)
