@@ -224,10 +224,10 @@ LUNAR_NEW_YEAR: dict[int, date] = {
 
 
 def black_friday(year: int) -> date:
-    """Fourth Friday of November."""
+    """The day after US Thanksgiving (fourth Thursday of November)."""
     first = date(year, 11, 1)
-    offset = (4 - first.weekday()) % 7  # Friday == 4
-    return first + timedelta(days=offset + 21)
+    first_thursday = first + timedelta(days=(3 - first.weekday()) % 7)
+    return first_thursday + timedelta(days=21 + 1)
 
 
 def demand_multiplier(day: date) -> float:

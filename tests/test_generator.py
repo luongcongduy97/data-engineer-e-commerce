@@ -10,6 +10,7 @@ import pytest
 
 from ecom.generator import GeneratorConfig, generate
 from ecom.generator.core import PRODUCT_SCHEMA_CHANGE
+from ecom.generator.reference import black_friday
 
 
 def _digest(root: Path) -> dict[str, str]:
@@ -99,3 +100,11 @@ def test_invalid_config_is_rejected():
         GeneratorConfig(n_orders=0)
     with pytest.raises(ValueError):
         GeneratorConfig(start=date(2024, 2, 1), end=date(2024, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("year", "expected"),
+    [(2023, date(2023, 11, 24)), (2024, date(2024, 11, 29)), (2025, date(2025, 11, 28))],
+)
+def test_black_friday_is_the_day_after_thanksgiving(year, expected):
+    assert black_friday(year) == expected
