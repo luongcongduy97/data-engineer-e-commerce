@@ -128,7 +128,7 @@ class GeneratorConfig:
 
     @property
     def customers(self) -> int:
-        return self.n_customers or max(200, self.n_orders // 10)
+        return self.n_customers or max(200, self.n_orders // 5)
 
     @property
     def products(self) -> int:
@@ -261,6 +261,9 @@ def _make_customers(
     first = rng.integers(0, len(ref.FIRST_NAMES), size=n)
     last = rng.integers(0, len(ref.LAST_NAMES), size=n)
     domain = rng.integers(0, len(ref.EMAIL_DOMAINS), size=n)
+    propensity = rng.lognormal(0.0, 0.9, size=n)  # heavy vs. light buyers
+    # A quarter of customers stay loyal; the rest stop buying after ~100 days on average.
+    lifetime_days = np.where(rng.random(n) < 0.25, np.inf, rng.exponential(100.0, size=n))
 
     # New customers occasionally reach the warehouse a few days late.
     first_batch = np.where(signup < start_s, 0, (signup - start_s) // DAY)
@@ -303,10 +306,44 @@ def _make_customers(
         "new_city": new_city,
         "noop": noop,
         "noop_ts": noop_ts,
+        "propensity": propensity,
+        "lifetime_days": lifetime_days,
     }
 
 
 # --------------------------------------------------------------------------- orders
+
+
+def _pick_customers(
+    rng: np.random.Generator, day: np.ndarray, start_s: int, customers: dict[str, np.ndarray]
+) -> np.ndarray:
+    """Choose the customer of every order (``day`` must be sorted).
+
+    The chance that a customer places a given order is proportional to a personal
+    propensity (heavy and light buyers) times an engagement curve that decays
+    with tenure, and drops to zero once the customer churns. New customers buy
+    more often and every sign-up cohort loses activity month after month.
+    Only customers who had signed up by the end of that day are eligible.
+    """
+    signup = customers["signup"]
+    propensity = customers["propensity"]
+    lifetime = customers["lifetime_days"]
+    picked = np.empty(len(day), dtype=np.int64)
+    bounds = np.searchsorted(day, np.arange(day.max() + 2))
+    for d in range(len(bounds) - 1):
+        lo, hi = bounds[d], bounds[d + 1]
+        if lo == hi:
+            continue
+        day_end = start_s + (d + 1) * DAY
+        k = int(np.searchsorted(signup, day_end, side="left"))
+        tenure_days = np.maximum(day_end - signup[:k], 0) / DAY
+        engagement = 0.1 + 1.0 / (1.0 + tenure_days / 20.0) ** 1.3
+        weights = propensity[:k] * engagement * (tenure_days < lifetime[:k])
+        if not weights.any():  # everybody churned (tiny samples): fall back to uniform
+            weights = np.ones(k)
+        cdf = np.cumsum(weights)
+        picked[lo:hi] = np.searchsorted(cdf, rng.random(hi - lo) * cdf[-1], side="right")
+    return np.minimum(picked, len(signup) - 1)
 
 
 def _make_orders(
@@ -319,21 +356,14 @@ def _make_orders(
     d = cfg.defects
     n = cfg.n_orders
     start_s = _epoch(cfg.start)
-    day = rng.choice(cfg.n_days, size=n, p=day_weights)
-    order_ts = np.sort(start_s + day * DAY + _intraday_seconds(rng, n))
-
-    # Pick a customer who had already signed up. A third of the orders come from
-    # customers who joined in the last 60 days, which makes retention decay.
-    signup = customers["signup"]
-    eligible = np.searchsorted(signup, order_ts, side="right")
-    recent_from = np.searchsorted(signup, order_ts - 60 * DAY, side="left")
-    use_recent = (rng.random(n) < 0.3) & (eligible > recent_from)
-    u = rng.random(n)
-    idx = np.where(
-        use_recent,
-        recent_from + (u * (eligible - recent_from)).astype(np.int64),
-        (u * eligible).astype(np.int64),
-    )
+    day = np.sort(rng.choice(cfg.n_days, size=n, p=day_weights))
+    order_ts = start_s + day * DAY + _intraday_seconds(rng, n)
+    idx = _pick_customers(rng, day, start_s, customers)
+    # A customer who signs up during the day orders after signing up.
+    order_ts = np.maximum(order_ts, customers["signup"][idx] + 60)
+    order_ts = np.minimum(order_ts, start_s + (day + 1) * DAY - 1)
+    by_time = np.argsort(order_ts, kind="stable")  # order ids follow time
+    order_ts, idx = order_ts[by_time], idx[by_time]
     customer_id = customers["customer_id"][idx].astype(np.float64)
     missing_customer = rng.random(n) < d.missing_customer
     orphan_customer = ~missing_customer & (rng.random(n) < d.orphan_customer)
