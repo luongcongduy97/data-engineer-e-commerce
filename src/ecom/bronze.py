@@ -5,9 +5,9 @@ Design rules
 * **Schema-on-read.** Each record is stored as a JSON ``payload`` plus lineage
   columns. A new or renamed source column can never break ingestion; typing
   and cleaning happen in the silver layer (dbt).
-* **Exactly-once per file.** Every file is loaded in its own transaction
-  together with its row in ``bronze._load_log``. Re-running the loader is a
-  no-op; a crash leaves no half-loaded file behind.
+* **Exactly-once per file.** All files of a batch date are loaded in one
+  transaction together with their rows in ``bronze._load_log``. Re-running the
+  loader is a no-op; a crash leaves no half-loaded batch behind.
 * **Only complete batches.** A batch folder is picked up only once the
   producer has written its ``_SUCCESS`` marker.
 * **Immutable landing zone.** A file whose content changes after it was loaded
@@ -157,64 +157,55 @@ def _scalar(con: duckdb.DuckDBPyConnection, sql: str, params: list | None = None
 
 
 def _load_file(
-    con: duckdb.DuckDBPyConnection, file: LandingFile, data: bytes, sha: str
+    con: duckdb.DuckDBPyConnection, file: LandingFile, data: bytes, sha: str, load_id: int
 ) -> tuple[int, int]:
+    """Insert one file and its load-log row. Runs inside the caller's transaction."""
     payloads, raw = _read_records(file, data)
     loaded_at = datetime.now().replace(microsecond=0)
-    table = pa.table(
-        {
-            "payload": pa.array(payloads, pa.string()),
-            "raw_record": pa.array(raw, pa.string()),
-            "line_number": pa.array(range(1, len(raw) + 1), pa.int64()),
-        }
+    con.register(
+        "incoming",
+        pa.table(
+            {
+                "payload": pa.array(payloads, pa.string()),
+                "raw_record": pa.array(raw, pa.string()),
+                "line_number": pa.array(range(1, len(raw) + 1), pa.int64()),
+            }
+        ),
     )
-    con.execute("begin transaction")
-    try:
-        load_id = _scalar(con, "select coalesce(max(load_id), 0) + 1 from bronze._load_log")
-        con.register("incoming", table)
-        params = [load_id, file.batch_date, file.relative_path, loaded_at]
-        con.execute(
-            f"""
-            insert into bronze.{file.feed}_raw
-            select payload::json, ?, ?, ?, line_number, ?
-            from incoming
-            where payload is not null and json_valid(payload)
-            """,
-            params,
-        )
-        con.execute(
-            """
-            insert into bronze.rejected_records
-            select ?, raw_record,
-                   case when payload is null then 'unparseable_csv_row' else 'invalid_json' end,
-                   ?, ?, ?, line_number, ?
-            from incoming
-            where payload is null or not json_valid(payload)
-            """,
-            [file.feed, *params],
-        )
-        rejected = _scalar(
-            con, "select count(*) from incoming where payload is null or not json_valid(payload)"
-        )
-        loaded = len(raw) - rejected
-        con.execute(
-            "insert into bronze._load_log values (?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                load_id,
-                file.feed,
-                file.batch_date,
-                file.relative_path,
-                sha,
-                loaded,
-                rejected,
-                loaded_at,
-            ],
-        )
-        con.unregister("incoming")
-        con.execute("commit")
-    except Exception:
-        con.execute("rollback")
-        raise
+    con.execute(
+        """
+        create or replace temp table staged as
+        select *, coalesce(json_valid(payload), false) as is_valid from incoming
+        """
+    )
+    con.unregister("incoming")
+    params = [load_id, file.batch_date, file.relative_path, loaded_at]
+    con.execute(
+        f"""
+        insert into bronze.{file.feed}_raw
+        select payload::json, ?, ?, ?, line_number, ?
+        from staged
+        where is_valid
+        """,
+        params,
+    )
+    con.execute(
+        """
+        insert into bronze.rejected_records
+        select ?, raw_record,
+               case when payload is null then 'unparseable_csv_row' else 'invalid_json' end,
+               ?, ?, ?, line_number, ?
+        from staged
+        where not is_valid
+        """,
+        [file.feed, *params],
+    )
+    rejected = _scalar(con, "select count(*) from staged where not is_valid")
+    loaded = len(raw) - rejected
+    con.execute(
+        "insert into bronze._load_log values (?, ?, ?, ?, ?, ?, ?, ?)",
+        [load_id, file.feed, file.batch_date, file.relative_path, sha, loaded, rejected, loaded_at],
+    )
     return loaded, rejected
 
 
@@ -223,7 +214,11 @@ def ingest(
     landing_dir: Path,
     as_of: date | None = None,
 ) -> IngestResult:
-    """Load every complete landing file not loaded yet (up to ``as_of``)."""
+    """Load every complete landing file not loaded yet (up to ``as_of``).
+
+    All files of one batch date are committed in a single transaction together
+    with their load-log rows: a batch is either fully loaded or not at all.
+    """
     own_connection = not isinstance(warehouse, duckdb.DuckDBPyConnection)
     if own_connection:
         Path(warehouse).parent.mkdir(parents=True, exist_ok=True)
@@ -231,9 +226,12 @@ def ingest(
     else:
         con = warehouse
     try:
+        # Larger WAL before auto-checkpointing: a back-fill commits hundreds of
+        # small batches, and checkpointing after each of them dominates run time.
+        con.execute("set checkpoint_threshold = '256MB'")
         ensure_schema(con)
         already = dict(con.execute("select source_file, sha256 from bronze._load_log").fetchall())
-        result = IngestResult()
+        pending: dict[date, list[tuple[LandingFile, bytes, str]]] = {}
         for file in discover(Path(landing_dir), as_of):
             data = file.path.read_bytes()
             sha = hashlib.sha256(data).hexdigest()
@@ -244,12 +242,25 @@ def ingest(
                         "immutable. Publish a new batch instead of rewriting an old one."
                     )
                 continue
-            loaded, rejected = _load_file(con, file, data, sha)
-            result.files_loaded += 1
-            result.rows_loaded[file.feed] += loaded
-            result.rows_rejected[file.feed] += rejected
-            if file.batch_date.isoformat() not in result.batches:
-                result.batches.append(file.batch_date.isoformat())
+            pending.setdefault(file.batch_date, []).append((file, data, sha))
+
+        result = IngestResult()
+        for batch_date in sorted(pending):
+            con.execute("begin transaction")
+            try:
+                next_id = _scalar(con, "select coalesce(max(load_id), 0) + 1 from bronze._load_log")
+                for offset, (file, data, sha) in enumerate(pending[batch_date]):
+                    loaded, rejected = _load_file(con, file, data, sha, next_id + offset)
+                    result.files_loaded += 1
+                    result.rows_loaded[file.feed] += loaded
+                    result.rows_rejected[file.feed] += rejected
+                con.execute("commit")
+            except Exception:
+                con.execute("rollback")
+                raise
+            result.batches.append(batch_date.isoformat())
+        if pending:
+            con.execute("checkpoint")
         return result
     finally:
         if own_connection:
