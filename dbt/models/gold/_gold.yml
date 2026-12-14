@@ -1,0 +1,148 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: Calendar dimension (one row per day) plus an unknown row with date_key = -1.
+    columns:
+      - name: date_key
+        description: yyyymmdd as integer.
+        data_tests: [unique, not_null]
+
+  - name: dim_customers
+    description: >
+      Customer dimension, SCD type 2. One row per customer version with
+      [valid_from, valid_to) validity, plus the unknown member (customer_sk = '-1').
+    columns:
+      - name: customer_sk
+        description: md5(customer_id, version start) - stable across rebuilds.
+        data_tests: [unique, not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        data_tests: [not_null]
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, valid_from]
+
+  - name: dim_products
+    description: Product dimension, SCD type 1 (latest attributes), plus the unknown member.
+    columns:
+      - name: product_sk
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests:
+          - unique
+      - name: category
+        data_tests: [not_null]
+
+  - name: fact_orders
+    description: >
+      One row per order (current state). Incremental (delete+insert on order_id),
+      including re-linking of orders that were attached to the unknown customer.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: order_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: customer_sk
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_sk
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [placed, delivered, cancelled, returned]
+      - name: order_total
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: order_total = net_merchandise_amount + shipping_fee
+    data_tests:
+      - max_share_of_rows:
+          arguments:
+            condition: customer_sk = '-1'
+            max_share: 0.02
+
+  - name: fact_order_lines
+    description: >
+      One row per trusted order line (current state of the order). Measures are
+      additive; cost_amount is NULL for products unknown to the catalogue.
+    columns:
+      - name: order_line_key
+        data_tests: [unique, not_null]
+      - name: order_date_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: customer_sk
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_sk
+      - name: product_sk
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_sk
+      - name: quantity
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: net_amount
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, line_number]
+      - max_share_of_rows:
+          arguments:
+            condition: product_sk = '-1'
+            max_share: 0.005
+
+unit_tests:
+  - name: dim_customers_builds_scd2_windows_and_collapses_noop_updates
+    description: >
+      A tier change opens a new version; a record re-sent without changes (only
+      casing/whitespace differences are already cleaned in silver) does not.
+    model: dim_customers
+    given:
+      - input: ref('stg_customers')
+        rows:
+          - {customer_id: 1, first_name: An, last_name: Le, email: an@example.com,
+             is_email_valid: true, country_code: VN, city: Hanoi, tier: standard,
+             signup_ts: "2024-01-05 08:00:00", updated_at: "2024-01-05 08:00:00"}
+          - {customer_id: 1, first_name: An, last_name: Le, email: an@example.com,
+             is_email_valid: true, country_code: VN, city: Hanoi, tier: standard,
+             signup_ts: "2024-01-05 08:00:00", updated_at: "2024-02-01 00:00:00"}
+          - {customer_id: 1, first_name: An, last_name: Le, email: an@example.com,
+             is_email_valid: true, country_code: VN, city: Hanoi, tier: plus,
+             signup_ts: "2024-01-05 08:00:00", updated_at: "2024-03-10 12:00:00"}
+    expect:
+      rows:
+        - {customer_id: 1, tier: standard, version_number: 1, valid_from: "1900-01-01 00:00:00",
+           valid_to: "2024-03-10 12:00:00", is_current: false}
+        - {customer_id: 1, tier: plus, version_number: 2, valid_from: "2024-03-10 12:00:00",
+           valid_to: "9999-12-31 00:00:00", is_current: true}
+        - {customer_id: null, tier: Unknown, version_number: 1, valid_from: "1900-01-01 00:00:00",
+           valid_to: "9999-12-31 00:00:00", is_current: true}
