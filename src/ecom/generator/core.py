@@ -213,7 +213,7 @@ def _make_products(rng: np.random.Generator, cfg: GeneratorConfig) -> dict[str, 
     )
     # A handful of best sellers and a long tail (Zipf-like popularity).
     ranks = rng.permutation(n) + 1
-    popularity = 1.0 / ranks**1.05
+    popularity = 1.0 / ranks**0.75
     popularity /= popularity.sum()
 
     # Some products get a price change during the window (handled as SCD type 1).
