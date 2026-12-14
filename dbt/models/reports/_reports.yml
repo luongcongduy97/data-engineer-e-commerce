@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: rpt_daily_sales
+    description: Daily orders, GMV, net revenue (excl. cancelled/returned) and AOV.
+    columns:
+      - name: order_date
+        data_tests: [unique]
+      - name: orders
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+
+  - name: rpt_category_monthly
+    description: Monthly net revenue, cost and gross margin per product category.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [year_month, category]
+
+  - name: rpt_cohort_retention
+    description: Share of each sign-up cohort that ordered N months after signing up.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [cohort_month, months_since_signup]
+    columns:
+      - name: retention_rate
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: rpt_data_quality
+    description: Every injected defect class, how often it occurred and how it is handled.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [feed, check_name]
+
+exposures:
+  - name: readme_charts
+    label: README charts
+    type: analysis
+    maturity: medium
+    description: PNG charts rendered by src/ecom/charts.py and embedded in the README.
+    depends_on:
+      - ref('rpt_daily_sales')
+      - ref('rpt_category_monthly')
+      - ref('rpt_cohort_retention')
+      - ref('rpt_data_quality')
+    owner:
+      name: Data Engineering
