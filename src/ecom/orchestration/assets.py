@@ -17,7 +17,7 @@ from dagster_dbt import DagsterDbtTranslator, DbtCliResource, DbtProject, dbt_as
 from ecom import bronze
 from ecom.charts import render_charts
 from ecom.orchestration.resources import Warehouse
-from ecom.settings import DBT_PROJECT_DIR
+from ecom.settings import DBT_PROJECT_DIR, dbt_executable
 
 # --------------------------------------------------------------------------- landing
 
@@ -122,7 +122,9 @@ def bronze_ingest(
 
 # --------------------------------------------------------------------------- dbt
 
-dbt_project = DbtProject(project_dir=DBT_PROJECT_DIR, profiles_dir=DBT_PROJECT_DIR)
+dbt_project = DbtProject(
+    project_dir=DBT_PROJECT_DIR, profiles_dir=DBT_PROJECT_DIR, dbt_executable=dbt_executable()
+)
 dbt_project.prepare_if_dev()  # re-parses the project under `dagster dev`
 if not dbt_project.manifest_path.exists():  # e.g. fresh clone, CI, `ecom run`
     dbt_project.preparer.prepare(dbt_project)

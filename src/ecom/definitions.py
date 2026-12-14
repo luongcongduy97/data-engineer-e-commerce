@@ -14,7 +14,7 @@ from ecom.orchestration.assets import (
     readme_charts,
 )
 from ecom.orchestration.resources import Warehouse
-from ecom.settings import Paths
+from ecom.settings import Paths, dbt_executable
 
 PIPELINE_JOB = "ecom_pipeline"
 
@@ -71,7 +71,7 @@ def build_definitions(paths: Paths | None = None) -> dg.Definitions:
         sensors=[new_batch_sensor],
         resources={
             "warehouse": Warehouse.from_paths(paths),
-            "dbt": DbtCliResource(project_dir=dbt_project),
+            "dbt": DbtCliResource(project_dir=dbt_project, dbt_executable=dbt_executable()),
         },
     )
 

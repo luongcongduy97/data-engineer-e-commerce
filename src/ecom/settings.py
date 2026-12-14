@@ -7,11 +7,21 @@ run the whole pipeline inside a temporary directory without touching ``data/``.
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DBT_PROJECT_DIR = REPO_ROOT / "dbt"
+
+
+def dbt_executable() -> str:
+    """The dbt CLI installed next to this interpreter (works without activating the venv)."""
+    candidate = Path(sys.executable).parent / "dbt"
+    if candidate.exists():
+        return str(candidate)
+    return shutil.which("dbt") or "dbt"
 
 
 @dataclass(frozen=True)
