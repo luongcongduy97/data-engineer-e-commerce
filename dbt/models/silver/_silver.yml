@@ -1,0 +1,244 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: >
+      Latest state of every order (one row per order_id), typed and normalized.
+      Incremental: merges new bronze records with the stored version so that
+      late, duplicated and out-of-order deliveries converge to the same result.
+    data_tests:
+      - max_share_of_rows:
+          arguments:
+            condition: customer_id is null
+            max_share: 0.02
+          config:
+            severity: error
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: order_ts
+        description: Parsed from ISO-8601 or the legacy dd/mm/yyyy format.
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [placed, delivered, cancelled, returned]
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [e_wallet, credit_card, cod, bank_transfer, unknown]
+      - name: channel
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [web, ios, android, unknown]
+      - name: updated_at
+        data_tests:
+          - not_null
+          - expression_is_true:
+              arguments:
+                expression: updated_at >= order_ts
+      - name: shipping_fee
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: _load_id
+        description: Bronze load that delivered the winning version (incremental watermark).
+        data_tests: [not_null]
+
+  - name: stg_order_lines
+    description: >
+      Line items of the latest version of each order. Untrustworthy lines are
+      kept and flagged with rejection_reason instead of being dropped.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, line_number]
+      - max_share_of_rows:
+          arguments:
+            condition: rejection_reason is not null
+            max_share: 0.01
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: rejection_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - missing_line_number
+                  - missing_product_id
+                  - invalid_quantity
+                  - non_positive_quantity
+                  - missing_unit_price
+                  - negative_unit_price
+                  - invalid_discount
+      - name: quantity
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+              config:
+                where: rejection_reason is null
+      - name: unit_price
+        data_tests:
+          - not_null:
+              config:
+                where: rejection_reason is null
+      - name: discount_pct
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: net_amount
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: net_amount = gross_amount - discount_amount
+              config:
+                where: rejection_reason is null
+
+  - name: stg_customers
+    description: Customer version history, one row per (customer_id, updated_at), cleaned.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, updated_at]
+    columns:
+      - name: customer_id
+        data_tests: [not_null]
+      - name: email
+        description: Lower-cased and trimmed; NULL when missing.
+      - name: country_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [VN, ID, TH, PH, MY, SG]
+      - name: tier
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [standard, plus, premium]
+
+  - name: stg_products
+    description: Product version history, one row per (product_id, updated_at), cleaned.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [product_id, updated_at]
+    columns:
+      - name: product_id
+        data_tests: [not_null]
+      - name: category
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('product_categories')
+                field: category_name
+      - name: list_price
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+
+unit_tests:
+  - name: stg_orders_keeps_latest_version_and_normalizes_values
+    description: >
+      Out-of-order versions, an exact duplicate, odd casing and the legacy
+      timestamp format collapse into one clean row per order.
+    model: stg_orders
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: source('bronze', 'orders_raw')
+        rows:
+          - {_load_id: 2, _batch_date: 2024-03-02, _source_file: f2, _line_number: 1,
+             payload: '{"order_id": 1, "customer_id": 7, "order_ts": "2024-03-01T10:00:00", "status": " Delivered", "payment_method": "E_WALLET", "channel": "web", "shipping_fee": 1.49, "currency": "usd", "updated_at": "2024-03-04T09:00:00", "items": []}'}
+          - {_load_id: 1, _batch_date: 2024-03-01, _source_file: f1, _line_number: 1,
+             payload: '{"order_id": 1, "customer_id": 7, "order_ts": "01/03/2024 10:00:00", "status": "placed", "payment_method": "e_wallet", "channel": "web", "shipping_fee": 1.49, "currency": "USD", "updated_at": "2024-03-01T10:00:00", "items": []}'}
+          - {_load_id: 1, _batch_date: 2024-03-01, _source_file: f1, _line_number: 2,
+             payload: '{"order_id": 2, "customer_id": null, "order_ts": "2024-03-01T11:00:00", "status": "PLACED", "payment_method": null, "channel": "ios", "shipping_fee": 0, "currency": "USD", "updated_at": "2024-03-01T11:00:00", "items": []}'}
+          - {_load_id: 1, _batch_date: 2024-03-01, _source_file: f1, _line_number: 3,
+             payload: '{"order_id": 2, "customer_id": null, "order_ts": "2024-03-01T11:00:00", "status": "PLACED", "payment_method": null, "channel": "ios", "shipping_fee": 0, "currency": "USD", "updated_at": "2024-03-01T11:00:00", "items": []}'}
+    expect:
+      rows:
+        - {order_id: 1, customer_id: 7, order_ts: "2024-03-01 10:00:00", status: delivered,
+           payment_method: e_wallet, currency: USD, is_late_arrival: false, _load_id: 2}
+        - {order_id: 2, customer_id: null, order_ts: "2024-03-01 11:00:00", status: placed,
+           payment_method: unknown, currency: USD, is_late_arrival: false, _load_id: 1}
+
+  - name: stg_orders_stale_redelivery_cannot_overwrite_newer_state
+    description: >
+      Incremental run: an old "placed" version arrives AFTER the stored
+      "delivered" version. The stored version must win.
+    model: stg_orders
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: source('bronze', 'orders_raw')
+        rows:
+          - {_load_id: 9, _batch_date: 2024-03-09, _source_file: f9, _line_number: 1,
+             payload: '{"order_id": 1, "customer_id": 7, "order_ts": "2024-03-01T10:00:00", "status": "placed", "payment_method": "e_wallet", "channel": "web", "shipping_fee": 1.49, "currency": "USD", "updated_at": "2024-03-01T10:00:00", "items": []}'}
+      - input: this
+        # SQL format: the fixture must not depend on the table already existing
+        # (it does not on a fresh warehouse, when unit tests run first).
+        format: sql
+        rows: |
+          select
+              1::bigint                          as order_id,
+              7::bigint                          as customer_id,
+              timestamp '2024-03-01 10:00:00'    as order_ts,
+              date '2024-03-01'                  as order_date,
+              'delivered'                        as status,
+              'e_wallet'                         as payment_method,
+              'web'                              as channel,
+              1.49::decimal(10, 2)               as shipping_fee,
+              'USD'                              as currency,
+              timestamp '2024-03-04 09:00:00'    as updated_at,
+              '[]'::json                         as items,
+              false                              as is_late_arrival,
+              5::bigint                          as _load_id,
+              date '2024-03-04'                  as _batch_date,
+              'f5'                               as _source_file,
+              1::bigint                          as _line_number
+    expect:
+      rows:
+        - {order_id: 1, status: delivered, updated_at: "2024-03-04 09:00:00", _load_id: 5}
+
+  - name: stg_order_lines_flags_untrustworthy_lines
+    description: Lines are typed, priced and quarantined with an explicit reason.
+    model: stg_order_lines
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('stg_orders')
+        rows:
+          - order_id: 1
+            _load_id: 1
+            items: >-
+              [{"line_number": 1, "product_id": 10, "quantity": "2", "unit_price": 10.00, "discount_pct": 10},
+               {"line_number": 2, "product_id": 11, "quantity": 0, "unit_price": 5.00, "discount_pct": 0},
+               {"line_number": 3, "product_id": 12, "quantity": 1, "unit_price": null, "discount_pct": 0}]
+    expect:
+      rows:
+        - {order_id: 1, line_number: 1, quantity: 2, gross_amount: 20.00, discount_amount: 2.00,
+           net_amount: 18.00, rejection_reason: null, quantity_sent_as_text: true}
+        - {order_id: 1, line_number: 2, quantity: 0, gross_amount: 0.00, discount_amount: 0.00,
+           net_amount: 0.00, rejection_reason: non_positive_quantity, quantity_sent_as_text: false}
+        - {order_id: 1, line_number: 3, quantity: 1, gross_amount: null, discount_amount: null,
+           net_amount: null, rejection_reason: missing_unit_price, quantity_sent_as_text: false}
