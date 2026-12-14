@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'fact_orders'}}}) }}
+
 -- A fact row may point at the "unknown" member only while the dimension really
 -- lacks the key. Once the customer/product arrives, the incremental run must
 -- re-link it (late-arriving dimension repair).

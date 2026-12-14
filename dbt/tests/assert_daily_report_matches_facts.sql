@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'rpt_daily_sales'}}}) }}
+
 -- The daily report must add up to the fact table.
 with report as (
     select sum(orders) as orders, sum(net_revenue) as net_revenue

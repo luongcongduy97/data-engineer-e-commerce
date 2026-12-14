@@ -1,0 +1,10 @@
+# Local Dagster instance used by `make ui` and `make all` (DAGSTER_HOME=dagster_home).
+# Run history is stored next to this file in SQLite (git-ignored).
+
+telemetry:
+  enabled: false
+
+# DuckDB allows a single writer per database file, so runs must never overlap.
+concurrency:
+  runs:
+    max_concurrent_runs: 1

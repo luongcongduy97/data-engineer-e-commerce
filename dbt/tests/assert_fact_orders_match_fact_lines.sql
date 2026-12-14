@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'fact_orders'}}}) }}
+
 -- Order totals must equal the sum of their lines (both facts are incremental,
 -- so this catches one being refreshed without the other).
 with line_totals as (

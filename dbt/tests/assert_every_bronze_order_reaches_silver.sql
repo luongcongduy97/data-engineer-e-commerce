@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'stg_orders'}}}) }}
+
 -- No order may be lost between bronze and silver: every order id that appears
 -- in a parsable record has exactly one row in stg_orders.
 select distinct try_cast(payload ->> 'order_id' as bigint) as order_id

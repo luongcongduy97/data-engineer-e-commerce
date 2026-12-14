@@ -28,3 +28,7 @@ tmp*/
 .DS_Store
 .idea/
 .vscode/
+
+# Dagster run history (keep only the instance config)
+dagster_home/*
+!dagster_home/dagster.yaml

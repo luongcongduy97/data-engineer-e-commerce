@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'fact_order_lines'}}}) }}
+
 -- Every trusted silver line is in the fact exactly once, with the same amount.
 with silver as (
     select count(*) as line_count, sum(net_amount) as net_amount
