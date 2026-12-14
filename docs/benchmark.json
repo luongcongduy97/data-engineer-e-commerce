@@ -1,0 +1,149 @@
+{
+  "orders": 1000000,
+  "seed": 42,
+  "machine": {
+    "cpus": 4,
+    "memory_gb": 16,
+    "platform": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "duckdb": "2.0.1",
+    "dbt-core": "1.12.8",
+    "dagster": "1.13.33"
+  },
+  "generate_seconds": 11.07,
+  "generated": {
+    "orders": 1000000,
+    "order_lines": 1751185,
+    "order_versions": 2031028,
+    "order_records_delivered": 2060621,
+    "order_duplicates": 20458,
+    "order_redeliveries": 9966,
+    "order_late_records": 70644,
+    "order_malformed_lines": 421,
+    "customers": 200000,
+    "customers_late": 1177,
+    "customer_updates": 15813,
+    "customer_noop_updates": 1875,
+    "products": 5000,
+    "product_price_changes": 280,
+    "customer_records": 219923,
+    "customer_duplicates": 2243,
+    "customer_versions": 217680,
+    "product_records": 5280
+  },
+  "initial_run": {
+    "run_id": "4312e1f6-0453-4038-9762-ddf15f0da3a0",
+    "success": true,
+    "as_of": "2024-12-24",
+    "seconds": 45.34,
+    "steps": {
+      "bronze": 20.9,
+      "dbt": 22.05,
+      "charts": 1.42
+    },
+    "batches": 359
+  },
+  "daily_runs": [
+    {
+      "run_id": "ae982b63-96db-4587-b70f-ed88b4ca9bca",
+      "success": true,
+      "as_of": "2024-12-25",
+      "seconds": 15.13,
+      "steps": {
+        "bronze": 0.42,
+        "dbt": 12.67,
+        "charts": 1.03
+      },
+      "batches": 1
+    },
+    {
+      "run_id": "f68add08-3fcf-4584-9d6c-9eb0361b05fc",
+      "success": true,
+      "as_of": "2024-12-26",
+      "seconds": 15.14,
+      "steps": {
+        "bronze": 0.46,
+        "dbt": 12.48,
+        "charts": 1.29
+      },
+      "batches": 1
+    },
+    {
+      "run_id": "110fcbd5-f775-4ff7-bfca-762ac99fde8e",
+      "success": true,
+      "as_of": "2024-12-27",
+      "seconds": 14.89,
+      "steps": {
+        "bronze": 0.42,
+        "dbt": 12.43,
+        "charts": 1.08
+      },
+      "batches": 1
+    },
+    {
+      "run_id": "7c67bdaf-d254-42be-be4f-210d821e73e6",
+      "success": true,
+      "as_of": "2024-12-28",
+      "seconds": 15.95,
+      "steps": {
+        "bronze": 0.49,
+        "dbt": 13.17,
+        "charts": 1.3
+      },
+      "batches": 1
+    },
+    {
+      "run_id": "5d515e22-765a-43da-a82b-13281a21f8f9",
+      "success": true,
+      "as_of": "2024-12-29",
+      "seconds": 15.77,
+      "steps": {
+        "bronze": 0.52,
+        "dbt": 13.21,
+        "charts": 1.11
+      },
+      "batches": 1
+    },
+    {
+      "run_id": "2583aa8c-a714-4383-acb8-4e952b699fbd",
+      "success": true,
+      "as_of": "2024-12-30",
+      "seconds": 16.26,
+      "steps": {
+        "bronze": 0.44,
+        "dbt": 13.32,
+        "charts": 1.46
+      },
+      "batches": 1
+    },
+    {
+      "run_id": "218ca733-447c-4b9a-ba0f-33b36fbf88be",
+      "success": true,
+      "as_of": "2024-12-31",
+      "seconds": 14.79,
+      "steps": {
+        "bronze": 0.45,
+        "dbt": 12.19,
+        "charts": 1.17
+      },
+      "batches": 1
+    }
+  ],
+  "warehouse_rows": {
+    "bronze.orders_raw": 2060200,
+    "silver.stg_orders": 999731,
+    "silver.stg_order_lines": 1750711,
+    "gold.fact_orders": 999731,
+    "gold.fact_order_lines": 1745424,
+    "gold.dim_customers": 215828,
+    "gold.dim_products": 5001
+  },
+  "warehouse_size_mb": 547.0,
+  "dbt_last_run": {
+    "test_pass": 89,
+    "seed_success": 1,
+    "model_success": 13,
+    "unit_test_pass": 4,
+    "exposure_no-op": 1
+  }
+}
