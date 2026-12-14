@@ -821,7 +821,7 @@ def _ground_truth(
     customer = orders["customer_id"][delivered_mask]
     return {
         "orders_delivered": int(len(delivered_orders)),
-        "final_status_counts": {s: int(c) for s, c in zip(statuses, counts, strict=True)},
+        "final_status_counts": {str(s): int(c) for s, c in zip(statuses, counts, strict=True)},
         "order_lines_delivered": int(item_mask.sum()),
         "order_lines_rejected": int(rejected.sum()),
         "order_lines_orphan_product": int((item_mask & items["orphan_product"] & ~rejected).sum()),
