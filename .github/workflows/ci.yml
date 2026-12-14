@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint-and-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install pinned dependencies
+        run: make install PYTHON=python
+      - name: Lint (ruff)
+        run: make lint
+      - name: Unit tests (generator, bronze, charts, Dagster definitions)
+        run: make test-fast
+
+  pipeline-sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ECOM_DATA_DIR: ${{ github.workspace }}/data/ci
+      ECOM_CHARTS_DIR: ${{ github.workspace }}/data/ci/report/images
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install pinned dependencies
+        run: make install PYTHON=python
+      - name: Run the pipeline on 20k orders (generate, back-fill, 3 daily runs, dbt build + tests)
+        run: .venv/bin/ecom demo --orders 20000 --daily-runs 3
+      - name: End-to-end tests (incremental == full load, ground truth, idempotency)
+        run: make test-e2e
+      - name: Upload charts, benchmark and dbt results
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pipeline-sample-output
+          path: |
+            data/ci/report/
+            dbt/target/run_results.json
+          if-no-files-found: warn
