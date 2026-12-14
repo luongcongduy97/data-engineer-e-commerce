@@ -1,0 +1,39 @@
+name: ecom
+version: "1.0.0"
+config-version: 2
+profile: ecom
+require-dbt-version: ">=1.10.0"
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+target-path: target
+clean-targets: [target, logs]
+
+flags:
+  send_anonymous_usage_stats: false   # no outbound telemetry
+  partial_parse: true
+
+vars:
+  # Surrogate key used for the "unknown" member of every dimension.
+  unknown_key: "-1"
+  # Range of the date dimension (covers customer sign-ups since 2021).
+  date_spine_start: "2020-01-01"
+  date_spine_end: "2026-12-31"
+
+seeds:
+  ecom:
+    +schema: silver
+
+models:
+  ecom:
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      +materialized: table
+    reports:
+      +schema: gold
+      +materialized: table

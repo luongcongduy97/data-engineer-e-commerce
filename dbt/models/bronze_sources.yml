@@ -1,0 +1,42 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: bronze
+    description: >
+      Raw records exactly as delivered by the upstream systems. Loaded by the
+      Python ingestion step (src/ecom/bronze.py): one JSON payload per record plus
+      lineage columns. Nothing is cleaned or dropped at this layer.
+    tables:
+      - name: orders_raw
+        description: Order documents (full after-image per status change, line items nested).
+        columns: &raw_columns
+          - name: payload
+            description: The record as delivered, as JSON.
+            data_tests: [not_null]
+          - name: _load_id
+            description: Monotonic id of the file load. Incremental watermark for silver.
+            data_tests: [not_null]
+          - name: _batch_date
+            description: Day the batch arrived in the landing zone.
+          - name: _source_file
+            description: Landing file the record came from (relative path).
+          - name: _line_number
+            description: Line / row number inside the source file.
+          - name: _loaded_at
+            description: Wall-clock time of the load.
+      - name: customers_raw
+        description: Customer records from the CRM extract (new sign-ups and changes).
+        columns: *raw_columns
+      - name: products_raw
+        description: Product records from the catalogue extract (launches and changes).
+        columns: *raw_columns
+      - name: rejected_records
+        description: Records that could not be parsed at all (e.g. truncated JSON lines).
+      - name: _load_log
+        description: One row per landing file loaded (exactly-once bookkeeping).
+        columns:
+          - name: load_id
+            data_tests: [unique, not_null]
+          - name: source_file
+            data_tests: [unique, not_null]

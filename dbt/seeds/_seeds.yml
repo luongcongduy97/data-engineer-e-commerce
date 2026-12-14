@@ -1,0 +1,18 @@
+version: 2
+
+seeds:
+  - name: product_categories
+    description: >
+      Canonical product categories. The product feed sends category names with
+      inconsistent casing and whitespace; silver maps them through this table.
+    config:
+      column_types:
+        category_key: varchar
+        category_name: varchar
+        department: varchar
+    columns:
+      - name: category_key
+        description: Lower-cased, trimmed category name as it may appear in the feed.
+        data_tests: [unique, not_null]
+      - name: category_name
+        data_tests: [unique, not_null]

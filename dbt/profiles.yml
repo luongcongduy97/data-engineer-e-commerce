@@ -1,0 +1,8 @@
+# The warehouse location comes from ECOM_DUCKDB_PATH (set by the ecom CLI / Dagster).
+ecom:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('ECOM_DUCKDB_PATH', '../data/warehouse/ecom.duckdb') }}"
+      threads: 4
